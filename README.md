@@ -303,3 +303,11 @@ For support and questions:
 ---
 
 Built with ❤️ using modern web technologies and AI-powered insights.
+
+## Figma prototype and mobile app
+
+In December 2026 I turned SuitUp into a working mobile prototype for the Handshake Learn mission "Turn Your App Idea into a Working Prototype." The prototype has four screens: Home with saved jobs and fit scores, Details with an AI analysis of one posting, a tailor screen for reviewing suggested resume edits, and Done with the tailored resume ready. I submitted it to the Handshake AI Showcase. A native version of the same app, built with .NET MAUI in C#, lives in the SuitUpMobile repo and follows the prototype screen for screen.
+
+Prototype: https://sans-stray-64163438.figma.site/
+Showcase: https://app.joinhandshake.com/ai-showcase/projects/3980700
+Mobile app: https://github.com/sujaysun101/SuitUpMobile
