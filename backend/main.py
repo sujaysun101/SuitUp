@@ -1,11 +1,17 @@
+import logging
+import os
+
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 import uvicorn
-import os
-from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
+MAX_RESUME_BYTES = 10 * 1024 * 1024  # 10 MB limit matching /api/supported-formats
+ALLOWED_RESUME_EXTENSIONS = (".pdf", ".docx", ".doc")
 
 # Load environment variables
 load_dotenv()
@@ -36,18 +42,21 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware for Chrome extension and webapp
+# CORS middleware for Chrome/Firefox extensions and configured web origins
+ALLOWED_WEB_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "chrome-extension://*", 
-        "moz-extension://*",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=ALLOWED_WEB_ORIGINS,
+    allow_origin_regex=r"^(chrome|moz)-extension://[a-z0-9-]+$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # Register routers
@@ -84,22 +93,26 @@ async def health_check():
 async def parse_resume(file: UploadFile = File(...)):
     """Parse uploaded resume file (PDF, DOCX)"""
     try:
-        if not file.filename.lower().endswith(('.pdf', '.docx', '.doc')):
+        filename = (file.filename or "").strip()
+        if not filename.lower().endswith(ALLOWED_RESUME_EXTENSIONS):
             raise HTTPException(status_code=400, detail="Only PDF and DOCX files are supported")
-        
-        # Read file content
-        content = await file.read()
-        
-        # Parse resume
-        parsed_data = await resume_parser.parse_resume(content, file.filename)
-        
+
+        content = await file.read(MAX_RESUME_BYTES + 1)
+        if len(content) > MAX_RESUME_BYTES:
+            raise HTTPException(status_code=413, detail="Resume file exceeds 10 MB limit")
+
+        parsed_data = await resume_parser.parse_resume(content, filename)
+
         return {
             "success": True,
             "data": parsed_data,
-            "filename": file.filename
+            "filename": filename
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Resume parsing failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Resume parsing failed")
+        raise HTTPException(status_code=500, detail="Resume parsing failed")
 
 @app.post("/api/analyze-job", response_model=ResumeAnalysisResponse)
 async def analyze_job_posting(request: JobPostingRequest):
@@ -116,8 +129,11 @@ async def analyze_job_posting(request: JobPostingRequest):
             success=True,
             analysis=analysis
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Job analysis failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Job analysis failed")
+        raise HTTPException(status_code=500, detail="Job analysis failed")
 
 @app.post("/api/extract-keywords", response_model=KeywordExtractionResponse)
 async def extract_keywords(request: JobPostingRequest):
@@ -132,8 +148,11 @@ async def extract_keywords(request: JobPostingRequest):
             skills=skills,
             job_title=request.title
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Keyword extraction failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Keyword extraction failed")
+        raise HTTPException(status_code=500, detail="Keyword extraction failed")
 
 @app.post("/api/tailor-resume", response_model=TailoringSuggestionsResponse)
 async def tailor_resume(
@@ -142,9 +161,13 @@ async def tailor_resume(
 ):
     """Generate AI-powered resume tailoring suggestions"""
     try:
-        # Parse resume
-        resume_content = await file.read()
-        parsed_resume = await resume_parser.parse_resume(resume_content, resume_file.filename)
+        filename = (resume_file.filename or "").strip()
+        if not filename.lower().endswith(ALLOWED_RESUME_EXTENSIONS):
+            raise HTTPException(status_code=400, detail="Only PDF and DOCX files are supported")
+        resume_content = await resume_file.read(MAX_RESUME_BYTES + 1)
+        if len(resume_content) > MAX_RESUME_BYTES:
+            raise HTTPException(status_code=413, detail="Resume file exceeds 10 MB limit")
+        parsed_resume = await resume_parser.parse_resume(resume_content, filename)
         
         # Analyze job
         job_analysis = await job_analyzer.analyze_job_posting(
@@ -166,8 +189,11 @@ async def tailor_resume(
             job_match_score=suggestions.get("match_score", 0),
             priority_changes=suggestions.get("priority_changes", [])
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Resume tailoring failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Resume tailoring failed")
+        raise HTTPException(status_code=500, detail="Resume tailoring failed")
 
 @app.post("/api/optimize-resume-text")
 async def optimize_resume_text(request: Dict[str, Any]):
@@ -189,8 +215,11 @@ async def optimize_resume_text(request: Dict[str, Any]):
             "optimized_text": optimized_text,
             "section_type": section_type
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Text optimization failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Text optimization failed")
+        raise HTTPException(status_code=500, detail="Text optimization failed")
 
 @app.get("/api/supported-formats")
 async def get_supported_formats():
