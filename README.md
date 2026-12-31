@@ -33,3 +33,9 @@ cd webapp
 npm install
 npm run dev
 ```
+
+Run the Python wardrobe and backend hardening tests:
+
+```sh
+python3 -B -m unittest discover -s tests
+```
